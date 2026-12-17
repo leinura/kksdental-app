@@ -15,8 +15,10 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import apiClient from "../../api/client";
 import AdCarousel from "../../components/AdCarousel";
 import EventCarousel from "../../components/EventCarousel";
+import WelcomeWalkthrough from "../../components/WelcomeWalkthrough";
 import { colors, spacing, radius } from "../../theme/colors";
 import { useRefreshOnForeground } from "../../hooks/useRefreshOnForeground";
+import useExitConfirm from "../../hooks/useExitConfirm";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const SHOP_COLUMNS = 2;
@@ -28,6 +30,8 @@ export default function ClientHomeScreen() {
   const [shopAds, setShopAds] = useState([]);
   const [events, setEvents] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
+
+  useExitConfirm();
 
   // expo-video's API: a player object (created once, configured here) is
   // handed to <VideoView> to render - replaces expo-av's <Video> component,
@@ -73,60 +77,64 @@ export default function ClientHomeScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.scrollContent}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
-    >
-      <View style={styles.mainContent}>
-        <AdCarousel ads={heroAds} />
+    <>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+      >
+        <View style={styles.mainContent}>
+          <AdCarousel ads={heroAds} />
 
-        <View style={styles.banner}>
-          <View style={styles.bannerBadge}>
-            <Text style={styles.bannerBadgeText}>🦷</Text>
-          </View>
-          <View style={styles.bannerTextWrap}>
-            <Text style={styles.bannerTitle}>Welcome to</Text>
-            <Text style={styles.bannerBrand}>KKSDENTAL Lab</Text>
-          </View>
-        </View>
-
-        <View style={styles.videoSection}>
-          <Text style={styles.sectionLabel}>Lab Introduction</Text>
-          <VideoView player={player} style={styles.video} contentFit="cover" nativeControls />
-        </View>
-
-        {shopAds.length > 0 && (
-          <View style={styles.shopSection}>
-            <Text style={styles.sectionLabel}>Featured Categories</Text>
-            <View style={styles.shopGrid}>
-              {shopAds.map((ad) => (
-                <TouchableOpacity
-                  key={ad.id}
-                  style={styles.shopTile}
-                  activeOpacity={ad.link ? 0.85 : 1}
-                  onPress={() => handleShopAdPress(ad)}
-                >
-                  <Image source={{ uri: ad.imageData }} style={styles.shopTileImage} resizeMode="contain" />
-                </TouchableOpacity>
-              ))}
+          <View style={styles.banner}>
+            <View style={styles.bannerBadge}>
+              <Text style={styles.bannerBadgeText}>🦷</Text>
+            </View>
+            <View style={styles.bannerTextWrap}>
+              <Text style={styles.bannerTitle}>Welcome to</Text>
+              <Text style={styles.bannerBrand}>KKSDENTAL Lab</Text>
             </View>
           </View>
-        )}
 
-        {events.length > 0 && (
-          <View style={styles.eventsSection}>
-            <Text style={styles.sectionLabel}>Courses & Events</Text>
-            <EventCarousel events={events} />
+          <View style={styles.videoSection}>
+            <Text style={styles.sectionLabel}>Lab Introduction</Text>
+            <VideoView player={player} style={styles.video} contentFit="cover" nativeControls />
           </View>
-        )}
-      </View>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>KKSDENTAL LAB</Text>
-        <Text style={styles.footerCopyright}>© 2026</Text>
-      </View>
-    </ScrollView>
+          {shopAds.length > 0 && (
+            <View style={styles.shopSection}>
+              <Text style={styles.sectionLabel}>Featured Categories</Text>
+              <View style={styles.shopGrid}>
+                {shopAds.map((ad) => (
+                  <TouchableOpacity
+                    key={ad.id}
+                    style={styles.shopTile}
+                    activeOpacity={ad.link ? 0.85 : 1}
+                    onPress={() => handleShopAdPress(ad)}
+                  >
+                    <Image source={{ uri: ad.imageData }} style={styles.shopTileImage} resizeMode="contain" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {events.length > 0 && (
+            <View style={styles.eventsSection}>
+              <Text style={styles.sectionLabel}>Courses & Events</Text>
+              <EventCarousel events={events} />
+            </View>
+          )}
+        </View>
+
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>KKSDENTAL LAB</Text>
+          <Text style={styles.footerCopyright}>© 2026</Text>
+        </View>
+      </ScrollView>
+
+      <WelcomeWalkthrough />
+    </>
   );
 }
 
