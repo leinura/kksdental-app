@@ -2,10 +2,18 @@ import React, { useEffect, useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, Image, StyleSheet, Alert, ActivityIndicator } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
+import * as DocumentPicker from "expo-document-picker";
 import ToothChart from "./ToothChart";
 import ChildToothChart from "./ChildToothChart";
 import { Field, PillSelect } from "./FormControls";
 import { colors, spacing, radius } from "../theme/colors";
+import {
+  MAX_SCANNER_BYTES,
+  SCANNER_EXTENSIONS,
+  isAllowedScannerName,
+  formatFileSize,
+  resolveFileSize,
+} from "../utils/scannerUpload";
 
 // Controlled component - all state lives in the parent screen, this just
 // renders the fields and reports changes back up. Keeping it controlled
@@ -63,6 +71,8 @@ export default function CaseDetailsFields({
   setArchLower,
   photos,
   setPhotos,
+  scannerFile, // optional { uri, name, size } - the Scanner Data section only shows when setScannerFile is passed
+  setScannerFile,
   comment,
   setComment,
   customRequestNote,
@@ -72,6 +82,7 @@ export default function CaseDetailsFields({
   const serviceTypes = selectedService ? selectedService.serviceTypes : [];
   const selectedServiceType = serviceTypes.find((t) => t.id === serviceTypeId);
   const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [pickingScanner, setPickingScanner] = useState(false);
 
   const usesArch = !!selectedServiceType?.usesArch;
   const usesFdiNumbering = !usesArch && !!selectedServiceType?.usesFdiNumbering;
@@ -240,6 +251,48 @@ export default function CaseDetailsFields({
 
   function removePhoto(index) {
     setPhotos(photos.filter((_, i) => i !== index));
+  }
+
+  // Scanner Data: STL or a compressed archive. Only checked and remembered
+  // here - the actual upload happens when the clinic submits the order.
+  async function pickScannerFile() {
+    setPickingScanner(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "*/*",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+
+      const asset = result.assets[0];
+      if (!isAllowedScannerName(asset.name)) {
+        Alert.alert(
+          "Unsupported file",
+          `Please choose an STL file or a compressed archive (${SCANNER_EXTENSIONS.join(", ")}).`
+        );
+        return;
+      }
+
+      const size = await resolveFileSize(asset);
+      if (!size) {
+        Alert.alert("Couldn't read this file", "Please try another file.");
+        return;
+      }
+      if (size > MAX_SCANNER_BYTES) {
+        Alert.alert(
+          "File too large",
+          `The maximum size is ${Math.floor(MAX_SCANNER_BYTES / (1024 * 1024))} MB. Please compress the file and try again.`
+        );
+        return;
+      }
+
+      setScannerFile({ uri: asset.uri, name: asset.name, size });
+    } catch (err) {
+      Alert.alert("Couldn't open file", "Please try again.");
+    } finally {
+      setPickingScanner(false);
+    }
   }
 
   function toggleStep(stepId) {
@@ -498,6 +551,35 @@ export default function CaseDetailsFields({
         </View>
       </Field>
 
+      {setScannerFile && (
+        <Field label="Scanner Data (optional)">
+          {scannerFile ? (
+            <View style={styles.scannerCard}>
+              <View style={styles.scannerInfo}>
+                <Text style={styles.scannerName} numberOfLines={1}>
+                  {scannerFile.name}
+                </Text>
+                <Text style={styles.scannerMeta}>{formatFileSize(scannerFile.size)}</Text>
+              </View>
+              <TouchableOpacity style={styles.scannerRemoveButton} onPress={() => setScannerFile(null)}>
+                <Text style={styles.photoRemoveText}>×</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.scannerButton} onPress={pickScannerFile} disabled={pickingScanner}>
+              {pickingScanner ? (
+                <ActivityIndicator size="small" color={colors.textMuted} />
+              ) : (
+                <Text style={styles.scannerButtonText}>+ Attach scanner file</Text>
+              )}
+            </TouchableOpacity>
+          )}
+          <Text style={styles.helperNote}>
+            STL, or a zip / tar / compressed file, up to {Math.floor(MAX_SCANNER_BYTES / (1024 * 1024))} MB.
+          </Text>
+        </Field>
+      )}
+
       <Field label="Comment (optional)">
         <TextInput
           style={[styles.input, styles.commentInput]}
@@ -579,6 +661,38 @@ const styles = StyleSheet.create({
     backgroundColor: colors.offWhite,
   },
   addPhotoText: { fontSize: 28, color: colors.textMuted, fontWeight: "300" },
+  scannerButton: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderStyle: "dashed",
+    borderRadius: radius.input,
+    paddingVertical: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.offWhite,
+  },
+  scannerButtonText: { fontSize: 14, color: colors.textMuted, fontWeight: "600" },
+  scannerCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.input,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    backgroundColor: colors.offWhite,
+  },
+  scannerInfo: { flex: 1, marginRight: spacing.sm },
+  scannerName: { fontSize: 14, fontWeight: "600", color: colors.text },
+  scannerMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  scannerRemoveButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.danger,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   emptyStepsText: { fontSize: 13, color: colors.textMuted, fontStyle: "italic" },
   noteBox: {
     backgroundColor: colors.lavenderSoft,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Linking,
   RefreshControl,
 } from "react-native";
 import apiClient from "../../api/client";
@@ -19,6 +20,7 @@ import UpiQrModal from "../../components/UpiQrModal";
 import { StatusBadge, PaymentTag } from "../../components/StatusBadge";
 import { colors, spacing, radius } from "../../theme/colors";
 import { useRefreshOnForeground } from "../../hooks/useRefreshOnForeground";
+import { uploadScannerFile, formatFileSize } from "../../utils/scannerUpload";
 
 export default function ClientOrderDetailScreen({ route }) {
   const { caseId } = route.params;
@@ -43,6 +45,10 @@ export default function ClientOrderDetailScreen({ route }) {
   const [archUpper, setArchUpper] = useState(false);
   const [archLower, setArchLower] = useState(false);
   const [photos, setPhotos] = useState([]);
+  const [scannerFile, setScannerFile] = useState(null); // optional { uri, name, size }
+  const [uploadProgress, setUploadProgress] = useState(null); // null, or 0..1 while uploading
+  const uploadedScanner = useRef(null); // { uri, receipt } so a retry never uploads the same file twice
+  const [downloadingScanner, setDownloadingScanner] = useState(false);
   const [comment, setComment] = useState("");
   const [customRequestNote, setCustomRequestNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -83,6 +89,9 @@ export default function ClientOrderDetailScreen({ route }) {
     setArchUpper(false);
     setArchLower(false);
     setPhotos([]);
+    setScannerFile(null);
+    setUploadProgress(null);
+    uploadedScanner.current = null;
     setComment("");
     setCustomRequestNote("");
     setShowNewOrderForm(false);
@@ -95,6 +104,19 @@ export default function ClientOrderDetailScreen({ route }) {
     }
     setSubmitting(true);
     try {
+      // Scanner Data (optional): upload straight to storage first, then send
+      // only the small receipt with the order.
+      let scannerPayload;
+      if (scannerFile) {
+        if (uploadedScanner.current?.uri === scannerFile.uri) {
+          scannerPayload = uploadedScanner.current.receipt;
+        } else {
+          setUploadProgress(0);
+          scannerPayload = await uploadScannerFile(scannerFile, setUploadProgress);
+          uploadedScanner.current = { uri: scannerFile.uri, receipt: scannerPayload };
+        }
+      }
+
       const res = await apiClient.post("/cases", {
         patientId: order.patient.id,
         serviceId,
@@ -110,16 +132,32 @@ export default function ClientOrderDetailScreen({ route }) {
         archUpper,
         archLower,
         photos: photos.map((p) => `data:image/jpeg;base64,${p.base64}`),
+        scannerFile: scannerPayload,
         comment: comment.trim() || undefined,
         customRequestNote: customRequestNote.trim() || undefined,
       });
       resetNewOrderFields();
       return res.data;
     } catch (err) {
-      Alert.alert("Order failed", err.response?.data?.error || "Please try again.");
+      Alert.alert("Order failed", err.response?.data?.error || err.userMessage || "Please try again.");
       return null;
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
+    }
+  }
+
+  // Asks the API for a short-lived download link and hands it to the phone,
+  // which downloads the file with its own browser / downloads.
+  async function downloadScanner() {
+    setDownloadingScanner(true);
+    try {
+      const res = await apiClient.get(`/cases/${caseId}/scanner-download`);
+      await Linking.openURL(res.data.url);
+    } catch (err) {
+      Alert.alert("Download failed", err.response?.data?.error || "Could not open the scanner file. Please try again.");
+    } finally {
+      setDownloadingScanner(false);
     }
   }
 
@@ -275,6 +313,25 @@ export default function ClientOrderDetailScreen({ route }) {
           </View>
         )}
 
+        {order.scannerFileName && (
+          <View style={styles.card}>
+            <Text style={styles.sectionLabel}>Scanner Data</Text>
+            <Text style={styles.scannerFileName} numberOfLines={2}>
+              {order.scannerFileName}
+            </Text>
+            {order.scannerFileSize ? (
+              <Text style={styles.scannerFileMeta}>{formatFileSize(order.scannerFileSize)}</Text>
+            ) : null}
+            <TouchableOpacity style={styles.scannerDownloadButton} onPress={downloadScanner} disabled={downloadingScanner}>
+              {downloadingScanner ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Text style={styles.newOrderButtonText}>Download</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+
         {order.comment && (
           <View style={styles.card}>
             <Text style={styles.sectionLabel}>Comment</Text>
@@ -326,6 +383,8 @@ export default function ClientOrderDetailScreen({ route }) {
               setArchLower={setArchLower}
               photos={photos}
               setPhotos={setPhotos}
+              scannerFile={scannerFile}
+              setScannerFile={setScannerFile}
               comment={comment}
               setComment={setComment}
               customRequestNote={customRequestNote}
@@ -349,6 +408,11 @@ export default function ClientOrderDetailScreen({ route }) {
               </TouchableOpacity>
             </View>
             {submitting && <ActivityIndicator color={colors.dark} style={{ marginTop: spacing.md }} />}
+            {submitting && uploadProgress !== null && (
+              <Text style={styles.uploadingText}>
+                Uploading scanner data... {Math.round(uploadProgress * 100)}% - please keep the app open
+              </Text>
+            )}
           </View>
         )}
       </ScrollView>
@@ -385,6 +449,16 @@ function DetailRow({ label, value, bold }) {
 }
 
 const styles = StyleSheet.create({
+  scannerFileName: { fontSize: 14, fontWeight: "600", color: colors.text },
+  scannerFileMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  scannerDownloadButton: {
+    backgroundColor: colors.dark,
+    borderRadius: radius.input,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: spacing.md,
+  },
+  uploadingText: { fontSize: 12, color: colors.textMuted, textAlign: "center", marginTop: spacing.sm },
   container: { flex: 1, backgroundColor: colors.offWhite },
   content: { padding: spacing.lg, paddingBottom: spacing.xl },
   loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.white },

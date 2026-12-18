@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import CaseDetailsFields from "../../components/CaseDetailsFields";
 import UpiQrModal from "../../components/UpiQrModal";
 import { Field, PillSelect } from "../../components/FormControls";
 import { colors, spacing, radius } from "../../theme/colors";
+import { uploadScannerFile, formatFileSize } from "../../utils/scannerUpload";
 
 export default function PatientRegistrationScreen() {
   const { loading: loadingCatalog, services, warranties, toothShades, priceList, reload } = useCatalog();
@@ -38,6 +39,9 @@ export default function PatientRegistrationScreen() {
   const [archUpper, setArchUpper] = useState(false);
   const [archLower, setArchLower] = useState(false);
   const [photos, setPhotos] = useState([]); // [{ uri, base64 }]
+  const [scannerFile, setScannerFile] = useState(null); // optional { uri, name, size }
+  const [uploadProgress, setUploadProgress] = useState(null); // null, or 0..1 while the scanner file uploads
+  const uploadedScanner = useRef(null); // { uri, receipt } so a retry never uploads the same file twice
   const [comment, setComment] = useState("");
   const [customRequestNote, setCustomRequestNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -73,6 +77,9 @@ export default function PatientRegistrationScreen() {
     setArchUpper(false);
     setArchLower(false);
     setPhotos([]);
+    setScannerFile(null);
+    setUploadProgress(null);
+    uploadedScanner.current = null;
     setComment("");
     setCustomRequestNote("");
     setJustRegistered(null);
@@ -96,6 +103,19 @@ export default function PatientRegistrationScreen() {
   async function createRegistration() {
     setSubmitting(true);
     try {
+      // Scanner Data (optional): upload straight to storage first, then send
+      // only the small receipt with the registration.
+      let scannerPayload;
+      if (scannerFile) {
+        if (uploadedScanner.current?.uri === scannerFile.uri) {
+          scannerPayload = uploadedScanner.current.receipt;
+        } else {
+          setUploadProgress(0);
+          scannerPayload = await uploadScannerFile(scannerFile, setUploadProgress);
+          uploadedScanner.current = { uri: scannerFile.uri, receipt: scannerPayload };
+        }
+      }
+
       const res = await apiClient.post("/patients/register", {
         fullName,
         gender,
@@ -113,15 +133,17 @@ export default function PatientRegistrationScreen() {
         archUpper,
         archLower,
         photos: photos.map((p) => `data:image/jpeg;base64,${p.base64}`),
+        scannerFile: scannerPayload,
         comment: comment.trim() || undefined,
         customRequestNote: customRequestNote.trim() || undefined,
       });
       return res.data;
     } catch (err) {
-      Alert.alert("Registration failed", err.response?.data?.error || "Please try again.");
+      Alert.alert("Registration failed", err.response?.data?.error || err.userMessage || "Please try again.");
       return null;
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
     }
   }
 
@@ -291,6 +313,10 @@ export default function PatientRegistrationScreen() {
 
             <SummaryRow label="Comment" value={comment.trim() || "-"} />
             <SummaryRow
+              label="Scanner Data"
+              value={scannerFile ? `${scannerFile.name} (${formatFileSize(scannerFile.size)})` : "-"}
+            />
+            <SummaryRow
               label="Price"
               value={
                 totalPrice != null
@@ -343,6 +369,11 @@ export default function PatientRegistrationScreen() {
                 </TouchableOpacity>
               </View>
               {submitting && <ActivityIndicator color={colors.dark} style={{ marginTop: spacing.md }} />}
+              {submitting && uploadProgress !== null && (
+                <Text style={styles.uploadingText}>
+                  Uploading scanner data... {Math.round(uploadProgress * 100)}% - please keep the app open
+                </Text>
+              )}
             </View>
           )}
 
@@ -430,6 +461,8 @@ export default function PatientRegistrationScreen() {
         setArchLower={setArchLower}
         photos={photos}
         setPhotos={setPhotos}
+        scannerFile={scannerFile}
+        setScannerFile={setScannerFile}
         comment={comment}
         setComment={setComment}
         customRequestNote={customRequestNote}
@@ -453,6 +486,7 @@ function SummaryRow({ label, value, bold }) {
 }
 
 const styles = StyleSheet.create({
+  uploadingText: { fontSize: 12, color: colors.textMuted, textAlign: "center", marginTop: spacing.sm },
   container: { flex: 1, backgroundColor: colors.white },
   content: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
   loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.white },
