@@ -7,7 +7,6 @@ import {
   Linking,
   StyleSheet,
   ScrollView,
-  Dimensions,
   RefreshControl,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
@@ -15,23 +14,34 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import apiClient from "../../api/client";
 import AdCarousel from "../../components/AdCarousel";
 import EventCarousel from "../../components/EventCarousel";
-import WelcomeWalkthrough from "../../components/WelcomeWalkthrough";
+import * as ExitConfirmModule from "../../hooks/useExitConfirm";
+import * as WalkthroughModule from "../../components/WelcomeWalkthrough";
 import { colors, spacing, radius } from "../../theme/colors";
 import { useRefreshOnForeground } from "../../hooks/useRefreshOnForeground";
-import useExitConfirm from "../../hooks/useExitConfirm";
+import { useContentWidth } from "../../hooks/useContentWidth";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const SHOP_COLUMNS = 2;
+// Works whether those two files use a default or a named export.
+const useExitConfirm = ExitConfirmModule.default || ExitConfirmModule.useExitConfirm;
+const WelcomeWalkthrough = WalkthroughModule.default || WalkthroughModule.WelcomeWalkthrough;
+
 const SHOP_GAP = 10;
-const SHOP_TILE_SIZE = (SCREEN_WIDTH - spacing.lg * 2 - SHOP_GAP) / SHOP_COLUMNS;
 
 export default function ClientHomeScreen() {
+  useExitConfirm();
+
   const [heroAds, setHeroAds] = useState([]);
   const [shopAds, setShopAds] = useState([]);
   const [events, setEvents] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  useExitConfirm();
+  // Phones: full width. Tablets: a centered column (max 720), so the banner,
+  // video, category tiles and events keep the same look as on a phone.
+  const { width: contentWidth, isTablet } = useContentWidth();
+  const shopColumns = isTablet ? 3 : 2;
+  const shopTileWidth = Math.floor(
+    (contentWidth - spacing.lg * 2 - SHOP_GAP * (shopColumns - 1)) / shopColumns
+  );
+  const eventsWidth = contentWidth - spacing.lg * 2;
 
   // expo-video's API: a player object (created once, configured here) is
   // handed to <VideoView> to render - replaces expo-av's <Video> component,
@@ -83,8 +93,12 @@ export default function ClientHomeScreen() {
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
-        <View style={styles.mainContent}>
-          <AdCarousel ads={heroAds} />
+        <View style={[styles.mainContent, { width: contentWidth }]}>
+          {heroAds.length > 0 && (
+            <View style={styles.heroWrap}>
+              <AdCarousel ads={heroAds} width={contentWidth} />
+            </View>
+          )}
 
           <View style={styles.banner}>
             <View style={styles.bannerBadge}>
@@ -108,7 +122,7 @@ export default function ClientHomeScreen() {
                 {shopAds.map((ad) => (
                   <TouchableOpacity
                     key={ad.id}
-                    style={styles.shopTile}
+                    style={[styles.shopTile, { width: shopTileWidth, height: Math.round(shopTileWidth * 1.25) }]}
                     activeOpacity={ad.link ? 0.85 : 1}
                     onPress={() => handleShopAdPress(ad)}
                   >
@@ -122,7 +136,7 @@ export default function ClientHomeScreen() {
           {events.length > 0 && (
             <View style={styles.eventsSection}>
               <Text style={styles.sectionLabel}>Courses & Events</Text>
-              <EventCarousel events={events} />
+              <EventCarousel events={events} width={eventsWidth} />
             </View>
           )}
         </View>
@@ -141,15 +155,16 @@ export default function ClientHomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.white },
   scrollContent: { flexGrow: 1 },
-  mainContent: { flex: 1 },
+  // Centered column - on phones contentWidth equals the screen width, so this
+  // changes nothing there.
+  mainContent: { flex: 1, alignSelf: "center" },
+  heroWrap: { paddingTop: spacing.lg },
   videoSection: { padding: spacing.lg },
   sectionLabel: { fontSize: 13, fontWeight: "700", color: colors.textMuted, marginBottom: spacing.sm },
-  video: { width: "100%", height: 200, borderRadius: radius.card, backgroundColor: colors.dark },
+  video: { width: "100%", aspectRatio: 1.8, borderRadius: radius.card, backgroundColor: colors.dark },
   shopSection: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   shopGrid: { flexDirection: "row", flexWrap: "wrap", gap: SHOP_GAP },
   shopTile: {
-    width: SHOP_TILE_SIZE,
-    height: SHOP_TILE_SIZE * 1.25,
     borderRadius: radius.card,
     overflow: "hidden",
     backgroundColor: colors.offWhite,

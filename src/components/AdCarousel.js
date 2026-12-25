@@ -1,14 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Image, FlatList, TouchableOpacity, Linking, StyleSheet, Dimensions } from "react-native";
+import { View, Image, FlatList, TouchableOpacity, Linking, StyleSheet, useWindowDimensions } from "react-native";
 import { colors, spacing } from "../theme/colors";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const CAROUSEL_HEIGHT = 200;
+// Slide height is a fixed fraction of the slide width, so the banner has the
+// same proportions on a phone and on a tablet (about 200 high on a 400 wide
+// phone, exactly as before).
+const AD_ASPECT_RATIO = 0.5;
 const AUTO_SLIDE_INTERVAL = 3500;
 
 // Auto-advancing ad carousel - unlike the gallery carousel above it (manual
 // swipe only), this one moves on its own on a timer, still swipeable too.
-export default function AdCarousel({ ads }) {
+//
+// Pass `width` (the width of the area it sits in). Without it, the carousel
+// falls back to the live window width.
+export default function AdCarousel({ ads, width }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const slideWidth = width || windowWidth;
+  const slideHeight = Math.round(slideWidth * AD_ASPECT_RATIO);
+
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef(null);
   const indexRef = useRef(0);
@@ -23,8 +32,15 @@ export default function AdCarousel({ ads }) {
     return () => clearInterval(interval);
   }, [ads.length]);
 
+  // The list is rebuilt when the width changes (rotation, split-screen), so
+  // start again from the first slide instead of a stale scroll position.
+  useEffect(() => {
+    indexRef.current = 0;
+    setActiveIndex(0);
+  }, [slideWidth]);
+
   function handleScroll(event) {
-    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+    const index = Math.round(event.nativeEvent.contentOffset.x / slideWidth);
     indexRef.current = index;
     setActiveIndex(index);
   }
@@ -38,8 +54,9 @@ export default function AdCarousel({ ads }) {
   if (ads.length === 0) return null;
 
   return (
-    <View>
+    <View style={{ width: slideWidth }}>
       <FlatList
+        key={slideWidth}
         ref={flatListRef}
         data={ads}
         keyExtractor={(item) => item.id}
@@ -48,14 +65,18 @@ export default function AdCarousel({ ads }) {
         showsHorizontalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
-        getItemLayout={(_, index) => ({ length: SCREEN_WIDTH, offset: SCREEN_WIDTH * index, index })}
+        getItemLayout={(_, index) => ({ length: slideWidth, offset: slideWidth * index, index })}
         renderItem={({ item }) => (
           <TouchableOpacity
             activeOpacity={item.link ? 0.85 : 1}
             onPress={() => handlePress(item)}
-            style={{ width: SCREEN_WIDTH }}
+            style={{ width: slideWidth }}
           >
-            <Image source={{ uri: item.imageData }} style={styles.slide} resizeMode="contain" />
+            <Image
+              source={{ uri: item.imageData }}
+              style={[styles.slide, { height: slideHeight }]}
+              resizeMode="contain"
+            />
           </TouchableOpacity>
         )}
       />
@@ -71,7 +92,7 @@ export default function AdCarousel({ ads }) {
 }
 
 const styles = StyleSheet.create({
-  slide: { height: CAROUSEL_HEIGHT, width: "100%", backgroundColor: colors.offWhite },
+  slide: { width: "100%", backgroundColor: colors.offWhite },
   dots: { flexDirection: "row", justifyContent: "center", marginTop: spacing.sm, gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.border },
   dotActive: { backgroundColor: colors.dark, width: 18 },
