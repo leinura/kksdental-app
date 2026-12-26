@@ -1,10 +1,14 @@
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import apiClient from "../api/client";
 
 export function useRegisterPushToken() {
   useEffect(() => {
+    // Expo push notifications only exist on phones. Browsers can't register
+    // for them, so skip it on the web version.
+    if (Platform.OS === "web") return;
     registerForPushNotifications();
   }, []);
 
